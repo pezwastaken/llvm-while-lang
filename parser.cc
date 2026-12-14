@@ -1,0 +1,432 @@
+
+
+#include <iostream>
+#include <map>
+#include <optional>
+static inline Token peek(const Parser& parser) {
+    return parser.tokens[parser.pos];
+}
+
+static inline Token previous(const Parser& parser) {
+    return parser.tokens[parser.pos - 1];
+}
+
+static inline bool more(const Parser& parser) {
+    return peek(parser).type != END_OF_FILE;
+}
+
+static inline Token advance(Parser& parser) {
+    if (more(parser)) ++parser.pos;
+    return previous(parser);
+}
+
+static inline bool check_eq(const Parser& parser, TokenType t) {
+    return peek(parser).type == t;
+}
+
+static inline bool match(Parser& parser, TokenType t) {
+    if (!check_eq(parser, t)) return false;
+    advance(parser);
+    return true;
+}
+
+static inline ExprId push_expr(Parser& p, const Expr& e) {
+    return p.ast.add(e);
+}
+
+static inline StmtId push_stmt(Parser& p, const Stmt& s) {
+    return p.ast.add(s);
+}
+
+
+static std::map<TokenType, i32> bin_op_prec;
+static void populate_bin_op_prec() {
+    bin_op_prec[TokenType::LESS_EQUAL] = 10;
+    bin_op_prec[TokenType::PLUS] = 20;
+    bin_op_prec[TokenType::MINUS] = 20;
+    bin_op_prec[TokenType::STAR] = 40; // highest
+}
+
+static i32 get_tok_prec(const Token& tok) {
+    if (bin_op_prec.contains(tok.type)) {
+        return bin_op_prec[tok.type];
+    }
+    return -1;
+}
+
+
+static ExprId parse_identifier(Parser& p) {
+
+    // TODO: handle fn calls here,
+    // if the next token (after iden) is `(`, parse a fn call
+
+    Expr e {};
+    e.kind = IDENTIFIER_EXPR;
+    e.token = advance(p);
+    return push_expr(p, e);
+}
+
+static ExprId parse_number(Parser& p) {
+    Expr e {};
+    e.kind = LITERAL_EXPR;
+    e.type = StaticType::make_no_compound(PrimitiveType::INT);
+    e.token = advance(p);
+    e.value.int_value = std::stoi(std::string(e.token.lexeme));
+    return push_expr(p, e);
+}
+
+static ExprId parse_atom(Parser& p) {
+
+    switch (peek(p).type) {
+        case LEFT_PAREN: {
+            break;
+        }
+        case IDENTIFIER: {
+            return parse_identifier(p);
+        }
+        case NUMBER: {
+            return parse_number(p);
+        }
+        default:
+            return ExprId {};
+    }
+    return ExprId {};
+}
+
+
+static BinaryOperatorKind to_bin_op(TokenType tt) {
+    switch (tt) {
+    case MINUS:
+        return OP_BINARY_DIFF;
+    case PLUS:
+        return OP_BINARY_ADD;
+    case SLASH:
+        return OP_BINARY_DIV;
+    case STAR:
+        return OP_BINARY_MUL;
+    case BANG_EQUAL:
+        return OP_BINARY_NE;
+    case EQUAL_EQUAL:
+        return OP_BINARY_EQ;
+    case GREATER:
+        return OP_BINARY_GT;
+    case GREATER_EQUAL:
+        return OP_BINARY_GE;
+    case LESS:
+        return OP_BINARY_LT;
+    case LESS_EQUAL:
+        return OP_BINARY_LE;
+    default:
+        UNREACHABLE;
+    }
+}
+
+
+static ExprId parse_expr(Parser& p, i32 min_prec = 0) {
+
+    ExprId lhs = parse_atom(p);
+    if (!lhs.valid()) return ExprId {};
+
+    while (true) {
+        Token bin_op = peek(p);
+        i32 cur_prec = get_tok_prec(bin_op);
+
+        if (cur_prec < min_prec) {
+            return lhs;
+        }
+
+        advance(p);
+        ExprId rhs = parse_expr(p, cur_prec + 1);
+        if (!rhs.valid())
+            return ExprId {};
+
+        Expr e {};
+        e.token = bin_op;
+        e.bin_op = to_bin_op(bin_op.type);
+        e.args = {lhs, rhs};
+
+        lhs = push_expr(p, e);
+    }
+
+}
+
+static StmtId parse_stmt(Parser& p);
+
+static StmtId parse_block(Parser& p) {
+
+    std::cout << "parsing block" << std::endl;
+    std::cout << "peeking type: " << peek(p).type << std::endl;
+    std::cout << "peeking lexeme: " << peek(p).lexeme << std::endl;
+
+    // eat the `{`
+    Token open_block_tok = advance(p);
+    assert(open_block_tok.type == TokenType::LEFT_BRACE);
+
+    Block b {};
+
+    while (!match(p, RIGHT_BRACE)) {
+        StmtId s = parse_stmt(p);
+        assert(s.valid());
+        b.inner_stmts.push_back(s);
+    }
+
+    BlockId block_id = p.ast.add(b);
+
+    Stmt s {};
+    s.token = open_block_tok;
+    s.kind = StmtKind::BLOCK_STMT;
+    s.as.block_stmt.block = block_id;
+
+    return p.ast.add(s);
+}
+
+static StmtId parse_assignment(Parser& p) {
+
+    ExprId lhs = parse_expr(p);
+
+    Token eq_tok = advance(p);
+    if (eq_tok.type != TokenType::EQUAL) {
+        std::cout << "missing equal on assign" << std::endl;
+        return StmtId {};
+    }
+
+    ExprId rhs = parse_expr(p);
+
+    if (!match(p, TokenType::SEMICOLON)) {
+        std::cout << "missing semicolon on assign" << std::endl;
+        return StmtId {};
+    }
+
+    Stmt s {};
+    s.kind = ASSIGN_STMT;
+    s.token = eq_tok;
+    s.as.assign.target = lhs;
+    s.as.assign.expr = rhs;
+    return p.ast.add(s);
+}
+
+static StmtId parse_declaration(Parser& p) {
+    Token type_tok = advance(p);
+    assert (type_tok.type == INTID);
+
+    Token var_tok = advance(p);
+    Token eq_tok = advance(p);
+    if (eq_tok.type != TokenType::EQUAL) {
+        std::cout << "missing equal on dec" << std::endl;
+        return StmtId {};
+    }
+
+    ExprId rhs = parse_expr(p);
+    if (!match(p, TokenType::SEMICOLON)) {
+        std::cout << "missing semicolon on dec" << std::endl;
+        return StmtId {};
+    }
+
+    Stmt s {};
+    s.kind = DECL_STMT;
+    s.token = eq_tok;
+    s.as.decl.name = var_tok;
+    s.as.decl.expr = rhs;
+    return p.ast.add(s);
+}
+
+static StmtId parse_stmt(Parser& p) {
+
+    std::cout << "parsing stmt, peeking: " << peek(p).lexeme << std::endl;
+    std::cout << "peeking type: " << peek(p).type << std::endl;
+
+    switch (peek(p).type) {
+    case LEFT_BRACE:
+        return parse_block(p);
+    case IDENTIFIER:
+        return parse_assignment(p);
+    case INTID:
+        return parse_declaration(p);
+    case FOR:
+    case IF:
+    case PRINT:
+    case RETURN:
+    case WHILE:
+    case ASSERT:
+    case INPUT:
+    default:
+        UNREACHABLE;
+    }
+}
+
+static std::optional<FunctionPrototype> parse_proto(Parser& p) {
+    Token return_type_tok = advance(p);
+    assert (return_type_tok.type == TokenType::INTID);
+    StaticType ret_type = StaticType::make_no_compound(PrimitiveType::INT);
+
+    Token name_tok = advance(p);
+
+    if (!match(p, LEFT_PAREN)) {
+        return {};
+    }
+
+    std::vector<FunctionParameter> formals {};
+    for (;;) {
+        Token peeked = peek(p);
+
+        if (peeked.type == COMMA)
+            (void)advance(p);
+
+        // done
+        if (peeked.type == RIGHT_PAREN) {
+            (void)advance(p);
+            break;
+        }
+
+        Token param_type_tok = advance(p);
+        assert(param_type_tok.type == TokenType::INTID);
+        Token name_tok = advance(p);
+
+        FunctionParameter formal {.type = StaticType::make_no_compound(INT),
+            .name = std::string(name_tok.lexeme)};
+
+        formals.push_back(formal);
+    }
+
+    FunctionPrototype proto {.name = std::string(name_tok.lexeme),
+        .return_type = ret_type,
+        .formals = formals};
+    return {proto};
+}
+
+static FuncId parse_func_def(Parser& p) {
+
+    std::cout << "parsing func def, peeking: " << peek(p).lexeme << std::endl;
+
+    if (!match(p, TokenType::FUN)) {
+        UNREACHABLE;
+    }
+
+    auto proto = parse_proto(p);
+    if (!proto.has_value()) {
+        return FuncId {};
+    }
+
+    StmtId body = parse_block(p);
+
+    FunctionDef fn_def {.proto = proto.value(), .body = body};
+    return p.ast.add(fn_def);
+}
+
+Program parse_program(Parser& p) {
+    FuncId main = parse_func_def(p);
+    return Program {.func_defs = {main}, .ast = p.ast};
+}
+
+
+// ====--------------------
+// print helpers
+// ====--------------------
+
+std::string dump_expr(const Program& program, ExprId expr_id) {
+    const auto& expr = program.ast[expr_id];
+    switch (expr.kind) {
+    case LITERAL_EXPR:
+        return std::string(expr.get_lexeme());
+    case IDENTIFIER_EXPR:
+        return std::string(expr.get_lexeme());
+    case BINARY_EXPR: {
+        std::string res = "";
+        assert(expr.args.size() == 2U);
+        res += dump_expr(program, expr.args[0]) + " ";
+        res += std::string(expr.get_lexeme()) + " ";
+        res += dump_expr(program, expr.args[1]);
+        return res;
+    }
+    default:
+        UNREACHABLE;
+    }
+}
+
+std::string dump_proto(const FunctionPrototype& proto) {
+    std::string res = "";
+    res += proto.return_type.to_string();
+    res += " " + proto.name;
+    res += "(";
+    for (const FunctionParameter& param: proto.formals) {
+        res += param.type.to_string();
+        res += " " + param.name + ", ";
+    }
+    res += ")";
+    return res;
+}
+
+std::string dump_stmt(const Program& program, StmtId stmt_id, u32 indent);
+
+std::string dump_block(const Program& program, const Block& block, u32 indent) {
+
+    std::string indent_str = "";
+    for (u32 i = 0; i < indent; ++i) indent_str += "\t";
+
+    std::string res = indent_str + "{\n";
+    for (const auto& stmt_id : block.inner_stmts) {
+        const auto& stmt = program.ast[stmt_id];
+        res += dump_stmt(program, stmt_id, indent + 1U);
+    }
+
+    res += indent_str + "}\n";
+    return res;
+}
+
+std::string dump_stmt(const Program& program, StmtId stmt_id, u32 indent) {
+    std::string indent_str = "";
+    for (u32 i = 0; i < indent; ++i) indent_str += "\t";
+
+    const Stmt& stmt = program.ast[stmt_id];
+    std::string res = "";
+
+    switch (stmt.kind) {
+    case ASSIGN_STMT: {
+        res += indent_str + dump_expr(program, stmt.as.assign.target) + " = ";
+        res += dump_expr(program, stmt.as.assign.expr);
+        break;
+    }
+    case DECL_STMT: {
+        res += indent_str + "int " + std::string(stmt.as.decl.name.lexeme) + " = ";
+        res += dump_expr(program, stmt.as.decl.expr);
+        break;
+    }
+    case BLOCK_STMT: {
+        const Block& block = program.ast[stmt.as.block_stmt.block];
+        res += dump_block(program, block, indent);
+        break;
+    }
+    case RET_STMT:
+    case IF_STMT:
+    case WHILE_STMT:
+    case EXPR_STMT:
+    case ASSERT_STMT:
+    default:
+        UNREACHABLE;
+    }
+    res += "\n";
+    return res;
+}
+
+std::string dump_func(const Program& program, FuncId func_id) {
+    const auto& func = program.ast[func_id];
+    std::string res = "";
+    res += dump_proto(func.proto);
+
+    const Block& block = program.ast[program.ast[func.body].as.block_stmt.block];
+
+    res += dump_block(program, block, 0U);
+    return res;
+}
+
+std::string dump_program(const Program& program) {
+
+    std::string res = "";
+
+    for (auto func_id : program.func_defs) {
+        res += dump_func(program, func_id);
+    }
+    return res;
+}
+
+
