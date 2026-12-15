@@ -154,10 +154,6 @@ static StmtId parse_stmt(Parser& p);
 
 static StmtId parse_block(Parser& p) {
 
-    std::cout << "parsing block" << std::endl;
-    std::cout << "peeking type: " << peek(p).type << std::endl;
-    std::cout << "peeking lexeme: " << peek(p).lexeme << std::endl;
-
     // eat the `{`
     Token open_block_tok = advance(p);
     assert(open_block_tok.type == TokenType::LEFT_BRACE);
@@ -232,9 +228,6 @@ static StmtId parse_declaration(Parser& p) {
 
 static StmtId parse_stmt(Parser& p) {
 
-    std::cout << "parsing stmt, peeking: " << peek(p).lexeme << std::endl;
-    std::cout << "peeking type: " << peek(p).type << std::endl;
-
     switch (peek(p).type) {
     case LEFT_BRACE:
         return parse_block(p);
@@ -295,8 +288,6 @@ static std::optional<FunctionPrototype> parse_proto(Parser& p) {
 }
 
 static FuncId parse_func_def(Parser& p) {
-
-    std::cout << "parsing func def, peeking: " << peek(p).lexeme << std::endl;
 
     if (!match(p, TokenType::FUN)) {
         UNREACHABLE;

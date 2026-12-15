@@ -14,13 +14,13 @@ int main() {
 
     std::vector<Token> tokens = scan_tokens(source);
 
-    std::cout << "scanned " << tokens.size() << " tokens" << std::endl;
-
-    for (Token t : tokens) {
-        std::cout << t.lexeme << std::endl;
-        std::cout << t.type << std::endl;
-        std::cout << std::endl;
-    }
+    // std::cout << "scanned " << tokens.size() << " tokens" << std::endl;
+    //
+    // for (Token t : tokens) {
+    //     std::cout << t.lexeme << std::endl;
+    //     std::cout << t.type << std::endl;
+    //     std::cout << std::endl;
+    // }
 
     Parser parser = Parser::make(tokens);
     Program prog = parse_program(parser);

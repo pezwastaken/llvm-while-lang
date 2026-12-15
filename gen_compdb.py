@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
 import json
+import shlex
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -9,7 +11,12 @@ ENTRY = ROOT / "main.cc"
 EXTS = {".cc", ".hh"}
 SKIP_DIRS = {".git", ".cache", "build"}
 
-BASE = ["g++", "-std=c++20", "-g", "-fsanitize=undefined", f"-I{ROOT}"]
+LLVM_FLAGS = shlex.split(
+    subprocess.check_output(["llvm-config", "--cppflags"], text=True)
+)
+
+BASE = ["g++", "-std=c++20", "-g", "-fsanitize=undefined", f"-I{ROOT}", *LLVM_FLAGS]
+
 
 entries = []
 for path in sorted(ROOT.rglob("*")):
