@@ -1,8 +1,8 @@
 
-
 #include <iostream>
 #include <map>
 #include <optional>
+
 static inline Token peek(const Parser& parser) {
     return parser.tokens[parser.pos];
 }
@@ -314,6 +314,7 @@ static FuncId parse_func_def(Parser& p) {
 }
 
 Program parse_program(Parser& p) {
+    populate_bin_op_prec();
     FuncId main = parse_func_def(p);
     return Program {.func_defs = {main}, .ast = p.ast};
 }
