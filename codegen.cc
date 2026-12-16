@@ -14,7 +14,7 @@
 static std::unique_ptr<llvm::LLVMContext> context;
 static std::unique_ptr<llvm::IRBuilder<>> builder;
 static std::unique_ptr<llvm::Module> module;
-static std::map<std::string, llvm::Value*> named_values;
+static std::map<std::string, llvm::AllocaInst*> named_values;
 
 static llvm::Type* convert_type_to_llvm(StaticType t) {
     switch (t.type) {
@@ -23,6 +23,16 @@ static llvm::Type* convert_type_to_llvm(StaticType t) {
     case BOOL:
         return llvm::Type::getInt1Ty(*context);
     }
+}
+
+static llvm::AllocaInst* create_alloca(llvm::Function* fn, llvm::Type* t,
+    std::string_view name) {
+
+    // the current hook is restored when this goes out of scope
+    llvm::IRBuilderBase::InsertPointGuard guard (*builder);
+    builder->SetInsertPoint(&(fn->getEntryBlock()), fn->getEntryBlock().begin());
+
+    return builder->CreateAlloca(t, nullptr, name);
 }
 
 static llvm::Value* literal_codegen(const Expr& expr) {
@@ -134,9 +144,17 @@ static void var_decl_codegen(const Program& program, const Stmt& s) {
     std::string_view name = s.as.decl.name.lexeme;
 
     llvm::Value* v = expr_codegen(program, e);
+    assert(v);
 
+    llvm::Function* current_fn = builder->GetInsertBlock()->getParent();
 
+    // NOTE: assuming the type is always int
+    llvm::Type* var_t = convert_type_to_llvm(StaticType::make_no_compound(PrimitiveType::INT));
 
+    llvm::AllocaInst* alloca = create_alloca(current_fn, var_t, name);
+    builder->CreateStore(v, alloca);
+
+    named_values[std::string(name)] = alloca;
 }
 
 static void stmt_codegen(const Program& program, StmtId s_id) {
