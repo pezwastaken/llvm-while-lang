@@ -8,6 +8,8 @@
 #define TODO (assert(false))
 #define UNREACHABLE (assert(false))
 
+#define UNSUPPORTED std::cout << "unsupported" << std::endl; UNREACHABLE
+
 #define OUT
 
 using i32 = int;
