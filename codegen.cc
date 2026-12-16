@@ -1,6 +1,11 @@
+#include "codegen.hh"
 #include <iostream>
 #include <map>
 #include <memory>
+#include "llvm/IR/Argument.h"
+#include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/Function.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Constants.h"
@@ -10,6 +15,15 @@ static std::unique_ptr<llvm::LLVMContext> context;
 static std::unique_ptr<llvm::IRBuilder<>> builder;
 static std::unique_ptr<llvm::Module> module;
 static std::map<std::string, llvm::Value*> named_values;
+
+static llvm::Type* convert_type_to_llvm(StaticType t) {
+    switch (t.type) {
+    case INT:
+        return llvm::Type::getInt64Ty(*context);
+    case BOOL:
+        return llvm::Type::getInt1Ty(*context);
+    }
+}
 
 static llvm::Value* literal_codegen(const Expr& expr) {
     int value = expr.value.int_value;
@@ -60,6 +74,30 @@ static llvm::Value* binary_codegen(const Program& program, const Expr& expr) {
     }
 }
 
+static llvm::Value* fn_call_codegen(const Program& program, const Expr& expr) {
+
+    const llvm::Function* callee = module->getFunction(expr.get_lexeme());
+    if (!callee) {
+        std::cerr << "function " << expr.get_lexeme() << " not defined" << std::endl;
+        return nullptr;
+    }
+
+    if (callee->arg_size() != expr.args.size()) {
+        std::cerr << "function " << expr.get_lexeme() << " needs " <<
+            callee ->arg_size() << " arguments" << std::endl;
+        return nullptr;
+    }
+
+    std::vector<llvm::Value*> args;
+    args.reserve(expr.args.size());
+    for (ExprId e_id : expr.args) {
+        llvm::Value* v = expr_codegen(program, e_id);
+        args.push_back(v);
+    }
+
+    return builder->CreateCall(callee, args);
+}
+
 llvm::Value* expr_codegen(const Program& program, ExprId expr_id) {
 
     assert(expr_id.valid());
@@ -79,6 +117,7 @@ llvm::Value* expr_codegen(const Program& program, ExprId expr_id) {
             return binary_codegen(program, expr);
         }
         case FN_CALL: {
+            return fn_call_codegen(program, expr);
         }
         case INPUT_EXPR: {
         }
@@ -86,7 +125,88 @@ llvm::Value* expr_codegen(const Program& program, ExprId expr_id) {
             UNREACHABLE;
         }
     }
+}
+
+
+static void var_decl_codegen(const Program& program, const Stmt& s) {
+
+    ExprId e = s.as.decl.expr;
+    std::string_view name = s.as.decl.name.lexeme;
+
+    llvm::Value* v = expr_codegen(program, e);
+
+
 
 }
 
+static void stmt_codegen(const Program& program, StmtId s_id) {
+
+    assert(s_id.valid());
+    const Stmt& s = program.ast[s_id];
+    switch (s.kind) {
+    case DECL_STMT: {
+        var_decl_codegen(program, s);
+    }
+    case EXPR_STMT:
+    case ASSIGN_STMT:
+    case BLOCK_STMT:
+    case ASSERT_STMT:
+    case RET_STMT:
+    case IF_STMT:
+    case WHILE_STMT:
+    default:
+        UNSUPPORTED;
+    }
+}
+
+
+static llvm::Function* fn_proto_codegen(const Program& program, const FunctionPrototype& proto) {
+
+    const usize n_formals = proto.formals.size();
+
+    std::vector<llvm::Type*> param_types;
+    for (const auto& param: proto.formals) {
+        // StaticType t = param.type;
+        llvm::Type* t = convert_type_to_llvm(param.type);
+        param_types.push_back(t);
+    }
+
+    llvm::Type* ret_type = convert_type_to_llvm(proto.return_type);
+    assert(ret_type);
+
+    llvm::FunctionType* fn_type =
+        llvm::FunctionType::get(ret_type, param_types, false);
+    assert(fn_type);
+
+    llvm::Function* fn =
+        llvm::Function::Create(fn_type, llvm::Function::ExternalLinkage,
+                proto.name, module.get());
+    assert(fn);
+
+    usize i = 0U;
+    for (auto& param: fn->args()) {
+        param.setName(proto.formals[i].name);
+    }
+
+    return fn;
+}
+
+static llvm::Function* fn_codegen(const Program& program, const FunctionDef& def) {
+
+    llvm::Function* decl = fn_proto_codegen(program, def.proto);
+    assert(decl);
+    llvm::BasicBlock* bb = llvm::BasicBlock::Create(*context, "entry", decl);
+    assert(bb);
+    builder->SetInsertPoint(bb);
+
+    named_values.clear();
+    for (llvm::Argument& param: decl->args()) {
+        named_values[std::string(param.getName())] = &param;
+    }
+
+    // TODO: assuming a function has just a return statement in its body (only 1 statement)
+
+    stmt_codegen(program, def.body);
+
+}
 
