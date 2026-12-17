@@ -36,7 +36,7 @@ int main() {
 
     std::cout << "dumping program:\n" << dump_program(prog) << std::endl;
 
-    program_codegen(prog);
+    // program_codegen(prog);
 
     return 0;
 }

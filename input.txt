@@ -1,6 +1,8 @@
 
 fun int main() {
 	int a = 42;
-	return a;
+	if a == 42 {
+		int b = 1;
+	}
 }
 

@@ -39,6 +39,7 @@ struct BlockId {
 };
 
 enum ExprKind {
+    INVALID_EXPR,
     LITERAL_EXPR,
     IDENTIFIER_EXPR,
     UNARY_EXPR,

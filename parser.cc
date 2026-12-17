@@ -41,7 +41,14 @@ static inline StmtId push_stmt(Parser& p, const Stmt& s) {
 
 static std::map<TokenType, i32> bin_op_prec;
 static void populate_bin_op_prec() {
+
+    bin_op_prec[TokenType::GREATER] = 10;
+    bin_op_prec[TokenType::LESS] = 10;
     bin_op_prec[TokenType::LESS_EQUAL] = 10;
+    bin_op_prec[TokenType::GREATER_EQUAL] = 10;
+    bin_op_prec[TokenType::EQUAL_EQUAL] = 10;
+    bin_op_prec[TokenType::BANG_EQUAL] = 10;
+
     bin_op_prec[TokenType::PLUS] = 20;
     bin_op_prec[TokenType::MINUS] = 20;
     bin_op_prec[TokenType::STAR] = 40; // highest
@@ -142,6 +149,7 @@ static ExprId parse_expr(Parser& p, i32 min_prec = 0) {
 
         Expr e {};
         e.token = bin_op;
+        e.kind = ExprKind::BINARY_EXPR;
         e.bin_op = to_bin_op(bin_op.type);
         e.args = {lhs, rhs};
 
@@ -243,6 +251,40 @@ static StmtId parse_return(Parser& p) {
     return p.ast.add(s);
 }
 
+static StmtId parse_if_else(Parser& p) {
+
+    Token if_tok = advance(p);
+
+    ExprId cond = parse_expr(p);
+    StmtId then_branch = parse_block(p);
+    assert(then_branch.valid());
+
+    StmtId else_branch {};
+    bool has_else = false;
+
+    // we have else branch
+    if (match(p, TokenType::ELSE)) {
+        else_branch = parse_block(p);
+        assert(else_branch.valid());
+        has_else = true;
+    }
+
+    Stmt s {};
+    s.kind = IF_STMT;
+    s.token = if_tok;
+    s.as.if_stmt.guard = cond;
+    s.as.if_stmt.then_branch = p.ast[then_branch].as.block_stmt.block;
+
+    if (has_else) {
+        s.as.if_stmt.else_branch = p.ast[else_branch].as.block_stmt.block;
+    }
+    else {
+        s.as.if_stmt.else_branch = {};
+    }
+
+    return p.ast.add(s);
+}
+
 static StmtId parse_stmt(Parser& p) {
 
     switch (peek(p).type) {
@@ -254,8 +296,9 @@ static StmtId parse_stmt(Parser& p) {
         return parse_declaration(p);
     case RETURN:
         return parse_return(p);
-    case FOR:
     case IF:
+        return parse_if_else(p);
+    case FOR:
     case PRINT:
     case WHILE:
     case ASSERT:
@@ -382,6 +425,27 @@ std::string dump_block(const Program& program, const Block& block, u32 indent) {
     return res;
 }
 
+std::string dump_if_else(const Program& program, const Stmt& s, u32 indent) {
+    std::string indent_str = "";
+    for (u32 i = 0; i < indent; ++i) indent_str += "\t";
+
+    std::string res = indent_str;
+    res += "if " + dump_expr(program, s.as.if_stmt.guard) + "\n";
+
+    assert(s.as.if_stmt.then_branch.valid());
+    const Block& then_block = program.ast[s.as.if_stmt.then_branch];
+    res += dump_block(program, then_block, indent);
+
+    // has else
+    if (s.as.if_stmt.else_branch.valid()) {
+        res += "else\n";
+        const Block& else_block = program.ast[s.as.if_stmt.else_branch];
+        res += dump_block(program, else_block, indent);
+    }
+
+    return res;
+}
+
 std::string dump_stmt(const Program& program, StmtId stmt_id, u32 indent) {
     std::string indent_str = "";
     for (u32 i = 0; i < indent; ++i) indent_str += "\t";
@@ -409,7 +473,10 @@ std::string dump_stmt(const Program& program, StmtId stmt_id, u32 indent) {
         res += indent_str + "return " + dump_expr(program, stmt.as.ret_stmt.expr);
         break;
     }
-    case IF_STMT:
+    case IF_STMT: {
+        res += dump_if_else(program, stmt, indent);
+        break;
+    }
     case WHILE_STMT:
     case EXPR_STMT:
     case ASSERT_STMT:
