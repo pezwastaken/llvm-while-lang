@@ -5,3 +5,5 @@
 
 llvm::Value* expr_codegen(const Program& program, ExprId expr_id);
 
+void program_codegen(const Program& program);
+

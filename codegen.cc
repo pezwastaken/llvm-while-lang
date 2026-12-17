@@ -1,4 +1,3 @@
-#include "codegen.hh"
 #include <iostream>
 #include <map>
 #include <memory>
@@ -10,11 +9,19 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Verifier.h"
 
 static std::unique_ptr<llvm::LLVMContext> context;
 static std::unique_ptr<llvm::IRBuilder<>> builder;
 static std::unique_ptr<llvm::Module> module;
 static std::map<std::string, llvm::AllocaInst*> named_values;
+
+static void init(const std::string& module_name) {
+    context = std::make_unique<llvm::LLVMContext>();
+    builder = std::make_unique<llvm::IRBuilder<>>(*context);
+    module = std::make_unique<llvm::Module>(module_name, *context);
+    named_values.clear();
+}
 
 static llvm::Type* convert_type_to_llvm(StaticType t) {
     switch (t.type) {
@@ -23,6 +30,7 @@ static llvm::Type* convert_type_to_llvm(StaticType t) {
     case BOOL:
         return llvm::Type::getInt1Ty(*context);
     }
+    UNREACHABLE;
 }
 
 static llvm::AllocaInst* create_alloca(llvm::Function* fn, llvm::Type* t,
@@ -36,18 +44,20 @@ static llvm::AllocaInst* create_alloca(llvm::Function* fn, llvm::Type* t,
 }
 
 static llvm::Value* literal_codegen(const Expr& expr) {
+    assert(expr.type.type == INT);
     int value = expr.value.int_value;
-    auto int_type = llvm::Type::getInt32Ty(*context);
+    auto int_type = llvm::Type::getInt64Ty(*context);
     return llvm::ConstantInt::get(int_type, value, true);
 }
 
 static llvm::Value* variable_codegen(const Expr& expr) {
     std::string name = std::string(expr.get_lexeme());
-    llvm::Value* v = named_values[name];
-    if (v == nullptr) {
+    if (!named_values.contains(name)) {
         std::cerr << "unknown variable name: " << name << std::endl;
+        return nullptr;
     }
-    return v;
+    llvm::AllocaInst* v = named_values[name];
+    return builder->CreateLoad(v->getAllocatedType(), v);
 }
 
 static llvm::Value* unary_codegen(const Program& program, const Expr& expr) {
@@ -86,7 +96,7 @@ static llvm::Value* binary_codegen(const Program& program, const Expr& expr) {
 
 static llvm::Value* fn_call_codegen(const Program& program, const Expr& expr) {
 
-    const llvm::Function* callee = module->getFunction(expr.get_lexeme());
+    llvm::Function* callee = module->getFunction(expr.get_lexeme());
     if (!callee) {
         std::cerr << "function " << expr.get_lexeme() << " not defined" << std::endl;
         return nullptr;
@@ -138,6 +148,8 @@ llvm::Value* expr_codegen(const Program& program, ExprId expr_id) {
 }
 
 
+static void stmt_codegen(const Program& program, StmtId s_id);
+
 static void var_decl_codegen(const Program& program, const Stmt& s) {
 
     ExprId e = s.as.decl.expr;
@@ -157,6 +169,24 @@ static void var_decl_codegen(const Program& program, const Stmt& s) {
     named_values[std::string(name)] = alloca;
 }
 
+static void ret_codegen(const Program& program, const Stmt& s) {
+
+    ExprId e = s.as.ret_stmt.expr;
+    assert (e.valid());
+    llvm::Value* v = expr_codegen(program, e);
+    assert(v);
+
+    llvm::ReturnInst* r = builder->CreateRet(v);
+    assert(r);
+    (void)r;
+}
+
+static void block_codegen(const Program& program, const Block& b) {
+    for (StmtId s : b.inner_stmts) {
+        stmt_codegen(program, s);
+    }
+}
+
 static void stmt_codegen(const Program& program, StmtId s_id) {
 
     assert(s_id.valid());
@@ -164,12 +194,21 @@ static void stmt_codegen(const Program& program, StmtId s_id) {
     switch (s.kind) {
     case DECL_STMT: {
         var_decl_codegen(program, s);
+        break;
+    }
+    case RET_STMT: {
+        ret_codegen(program, s);
+        break;
+    }
+    case BLOCK_STMT: {
+        BlockId b_id = s.as.block_stmt.block;
+        const Block& block = program.ast[b_id];
+        block_codegen(program, block);
+        break;
     }
     case EXPR_STMT:
     case ASSIGN_STMT:
-    case BLOCK_STMT:
     case ASSERT_STMT:
-    case RET_STMT:
     case IF_STMT:
     case WHILE_STMT:
     default:
@@ -179,8 +218,6 @@ static void stmt_codegen(const Program& program, StmtId s_id) {
 
 
 static llvm::Function* fn_proto_codegen(const Program& program, const FunctionPrototype& proto) {
-
-    const usize n_formals = proto.formals.size();
 
     std::vector<llvm::Type*> param_types;
     for (const auto& param: proto.formals) {
@@ -204,12 +241,15 @@ static llvm::Function* fn_proto_codegen(const Program& program, const FunctionPr
     usize i = 0U;
     for (auto& param: fn->args()) {
         param.setName(proto.formals[i].name);
+        ++i;
     }
 
     return fn;
 }
 
 static llvm::Function* fn_codegen(const Program& program, const FunctionDef& def) {
+
+    std::cout << "generating ir for function " << def.proto.name << std::endl;
 
     llvm::Function* decl = fn_proto_codegen(program, def.proto);
     assert(decl);
@@ -218,13 +258,37 @@ static llvm::Function* fn_codegen(const Program& program, const FunctionDef& def
     builder->SetInsertPoint(bb);
 
     named_values.clear();
-    for (llvm::Argument& param: decl->args()) {
-        named_values[std::string(param.getName())] = &param;
-    }
 
-    // TODO: assuming a function has just a return statement in its body (only 1 statement)
+    for (llvm::Argument& param: decl->args()) {
+        std::string name (param.getName());
+
+        llvm::AllocaInst* slot = create_alloca(decl, param.getType(), name);
+        builder->CreateStore(&param, slot);
+
+        named_values[name] = slot;
+    }
 
     stmt_codegen(program, def.body);
 
+    if (llvm::verifyFunction(*decl, &llvm::errs())) {
+        decl->eraseFromParent();
+        return nullptr;
+    }
+
+    return decl;
 }
+
+void program_codegen(const Program &program) {
+    assert(program.func_defs.size() == 1);
+
+    init("main");
+
+    for (FuncId f_id : program.func_defs) {
+        fn_codegen(program, program.ast[f_id]);
+    }
+
+    module->print(llvm::outs(), nullptr);
+}
+
+
 

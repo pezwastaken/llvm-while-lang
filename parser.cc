@@ -226,6 +226,23 @@ static StmtId parse_declaration(Parser& p) {
     return p.ast.add(s);
 }
 
+static StmtId parse_return(Parser& p) {
+    Token ret_tok = advance(p);
+    assert (ret_tok.type == RETURN);
+
+    ExprId rhs = parse_expr(p);
+    if (!match(p, TokenType::SEMICOLON)) {
+        std::cout << "missing semicolon on return statement" << std::endl;
+        return StmtId {};
+    }
+
+    Stmt s {};
+    s.kind = RET_STMT;
+    s.token = ret_tok;
+    s.as.ret_stmt.expr = rhs;
+    return p.ast.add(s);
+}
+
 static StmtId parse_stmt(Parser& p) {
 
     switch (peek(p).type) {
@@ -235,10 +252,11 @@ static StmtId parse_stmt(Parser& p) {
         return parse_assignment(p);
     case INTID:
         return parse_declaration(p);
+    case RETURN:
+        return parse_return(p);
     case FOR:
     case IF:
     case PRINT:
-    case RETURN:
     case WHILE:
     case ASSERT:
     case INPUT:
@@ -357,7 +375,6 @@ std::string dump_block(const Program& program, const Block& block, u32 indent) {
 
     std::string res = indent_str + "{\n";
     for (const auto& stmt_id : block.inner_stmts) {
-        const auto& stmt = program.ast[stmt_id];
         res += dump_stmt(program, stmt_id, indent + 1U);
     }
 
@@ -388,7 +405,10 @@ std::string dump_stmt(const Program& program, StmtId stmt_id, u32 indent) {
         res += dump_block(program, block, indent);
         break;
     }
-    case RET_STMT:
+    case RET_STMT: {
+        res += indent_str + "return " + dump_expr(program, stmt.as.ret_stmt.expr);
+        break;
+    }
     case IF_STMT:
     case WHILE_STMT:
     case EXPR_STMT:

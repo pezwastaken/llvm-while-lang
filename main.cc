@@ -32,9 +32,11 @@ int main() {
 
     Block block = parser.ast[parser.ast[main_def.body].as.block_stmt.block];
 
-    assert(block.inner_stmts.size() == 2);
+    // assert(block.inner_stmts.size() == 2);
 
     std::cout << "dumping program:\n" << dump_program(prog) << std::endl;
+
+    program_codegen(prog);
 
     return 0;
 }
