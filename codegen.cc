@@ -279,9 +279,8 @@ static llvm::Function* fn_codegen(const Program& program, const FunctionDef& def
 }
 
 void program_codegen(const Program &program) {
-    assert(program.func_defs.size() == 1);
 
-    init("main");
+    init("main_module");
 
     for (FuncId f_id : program.func_defs) {
         fn_codegen(program, program.ast[f_id]);

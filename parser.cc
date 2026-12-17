@@ -61,11 +61,54 @@ static i32 get_tok_prec(const Token& tok) {
     return -1;
 }
 
+static ExprId parse_expr(Parser& p, i32 min_prec);
+
+static ExprId parse_fn_call(Parser& p, Token fn_id) {
+
+    // eat the `(`
+    (void)advance(p);
+
+    std::vector<ExprId> args {};
+    for (;;) {
+        Token peeked = peek(p);
+
+        if (peeked.type == COMMA)
+            (void)advance(p);
+
+        // done
+        if (peeked.type == RIGHT_PAREN) {
+            (void)advance(p);
+            break;
+        }
+
+        ExprId arg = parse_expr(p, 0);
+        assert(arg.valid());
+
+        args.push_back(arg);
+    }
+
+    Expr e {};
+    e.kind = FN_CALL;
+
+    // TODO: lookup function type
+    e.type = StaticType::make_no_compound(PrimitiveType::INT);
+    e.token = fn_id;
+    e.args = std::move(args);
+
+    return push_expr(p, e);
+}
 
 static ExprId parse_identifier(Parser& p) {
 
     // TODO: handle fn calls here,
     // if the next token (after iden) is `(`, parse a fn call
+
+    Token id = advance(p);
+
+    // function call
+    if (peek(p).type == TokenType::LEFT_PAREN) {
+        return parse_fn_call(p, id);
+    }
 
     Expr e {};
     e.kind = IDENTIFIER_EXPR;
@@ -129,7 +172,7 @@ static BinaryOperatorKind to_bin_op(TokenType tt) {
 }
 
 
-static ExprId parse_expr(Parser& p, i32 min_prec = 0) {
+static ExprId parse_expr(Parser& p, i32 min_prec) {
 
     ExprId lhs = parse_atom(p);
     if (!lhs.valid()) return ExprId {};
@@ -186,7 +229,7 @@ static StmtId parse_block(Parser& p) {
 
 static StmtId parse_assignment(Parser& p) {
 
-    ExprId lhs = parse_expr(p);
+    ExprId lhs = parse_expr(p, 0);
 
     Token eq_tok = advance(p);
     if (eq_tok.type != TokenType::EQUAL) {
@@ -194,7 +237,7 @@ static StmtId parse_assignment(Parser& p) {
         return StmtId {};
     }
 
-    ExprId rhs = parse_expr(p);
+    ExprId rhs = parse_expr(p, 0);
 
     if (!match(p, TokenType::SEMICOLON)) {
         std::cout << "missing semicolon on assign" << std::endl;
@@ -220,7 +263,7 @@ static StmtId parse_declaration(Parser& p) {
         return StmtId {};
     }
 
-    ExprId rhs = parse_expr(p);
+    ExprId rhs = parse_expr(p, 0);
     if (!match(p, TokenType::SEMICOLON)) {
         std::cout << "missing semicolon on dec" << std::endl;
         return StmtId {};
@@ -238,7 +281,7 @@ static StmtId parse_return(Parser& p) {
     Token ret_tok = advance(p);
     assert (ret_tok.type == RETURN);
 
-    ExprId rhs = parse_expr(p);
+    ExprId rhs = parse_expr(p, 0);
     if (!match(p, TokenType::SEMICOLON)) {
         std::cout << "missing semicolon on return statement" << std::endl;
         return StmtId {};
@@ -255,7 +298,7 @@ static StmtId parse_if_else(Parser& p) {
 
     Token if_tok = advance(p);
 
-    ExprId cond = parse_expr(p);
+    ExprId cond = parse_expr(p, 0);
     StmtId then_branch = parse_block(p);
     assert(then_branch.valid());
 
@@ -367,8 +410,14 @@ static FuncId parse_func_def(Parser& p) {
 
 Program parse_program(Parser& p) {
     populate_bin_op_prec();
-    FuncId main = parse_func_def(p);
-    return Program {.func_defs = {main}, .ast = p.ast};
+
+    std::vector<FuncId> fns {};
+    while (peek(p).type == TokenType::FUN) {
+        FuncId f = parse_func_def(p);
+        fns.push_back(f);
+    }
+
+    return Program {.func_defs = std::move(fns), .ast = p.ast};
 }
 
 
@@ -389,6 +438,17 @@ std::string dump_expr(const Program& program, ExprId expr_id) {
         res += dump_expr(program, expr.args[0]) + " ";
         res += std::string(expr.get_lexeme()) + " ";
         res += dump_expr(program, expr.args[1]);
+        return res;
+    }
+    case FN_CALL: {
+        std::string res = "";
+        res += std::string(expr.get_lexeme()) + "(";
+
+        for (ExprId a : expr.args) {
+            res += dump_expr(program, a) + ", " ;
+        }
+
+        res += ")";
         return res;
     }
     default:

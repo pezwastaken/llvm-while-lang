@@ -1,8 +1,10 @@
 
+fun int foo() {
+	return 4;
+}
+
 fun int main() {
 	int a = 42;
-	if a == 42 {
-		int b = 1;
-	}
+	return foo();
 }
 
