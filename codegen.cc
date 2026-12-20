@@ -169,6 +169,16 @@ static void var_decl_codegen(const Program& program, const Stmt& s) {
     named_values[std::string(name)] = alloca;
 }
 
+static void assign_codegen(const Program& program, const Stmt& s) {
+
+    llvm::Value* lhs = expr_codegen(program, s.as.assign.target);
+    assert(lhs);
+
+    llvm::Value* rhs = expr_codegen(program, s.as.assign.expr);
+
+    builder->CreateStore(rhs, lhs);
+}
+
 static void ret_codegen(const Program& program, const Stmt& s) {
 
     ExprId e = s.as.ret_stmt.expr;
@@ -186,6 +196,48 @@ static void block_codegen(const Program& program, const Block& b) {
         stmt_codegen(program, s);
     }
 }
+
+static void if_codegen(const Program& program, const Stmt& s) {
+
+    llvm::Value* guard = expr_codegen(program, s.as.if_stmt.guard);
+    assert(guard);
+
+    llvm::Function* current_fn = builder->GetInsertBlock()->getParent();
+
+    llvm::BasicBlock* thenbb = llvm::BasicBlock::Create(*context, "then", current_fn);
+    llvm::BasicBlock* elsebb = llvm::BasicBlock::Create(*context, "else");
+    llvm::BasicBlock* mergebb = llvm::BasicBlock::Create(*context, "ifcont");
+
+    builder->CreateCondBr(guard, thenbb, elsebb);
+
+    const Block& then_block = program.ast[s.as.if_stmt.then_branch];
+    builder->SetInsertPoint(thenbb);
+    block_codegen(program, then_block);
+
+    if (!(builder->GetInsertBlock()->getTerminator())) {
+        // jump to merge if no terminator inside the generated block
+        builder->CreateBr(mergebb);
+    }
+
+    // has else branch
+    if (s.as.if_stmt.else_branch.valid()) {
+        current_fn->insert(current_fn->end(), elsebb);
+
+        const Block& else_block = program.ast[s.as.if_stmt.else_branch];
+        builder->SetInsertPoint(elsebb);
+        block_codegen(program, else_block);
+
+        if (!(builder->GetInsertBlock()->getTerminator())) {
+            builder->CreateBr(mergebb);
+        }
+    }
+
+    current_fn->insert(current_fn->end(), mergebb);
+
+    // it automatically hooks at the end of the specified block
+    builder->SetInsertPoint(mergebb);
+}
+
 
 static void stmt_codegen(const Program& program, StmtId s_id) {
 
@@ -206,10 +258,14 @@ static void stmt_codegen(const Program& program, StmtId s_id) {
         block_codegen(program, block);
         break;
     }
-    case EXPR_STMT:
     case ASSIGN_STMT:
-    case ASSERT_STMT:
+        assign_codegen(program, s);
+        break;
     case IF_STMT:
+        if_codegen(program, s);
+        break;
+    case EXPR_STMT:
+    case ASSERT_STMT:
     case WHILE_STMT:
     default:
         UNSUPPORTED;
