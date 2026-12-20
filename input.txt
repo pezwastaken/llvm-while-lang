@@ -4,7 +4,8 @@ fun int foo() {
 }
 
 fun int main() {
-	int a = 42;
+	int a = 42 + 5;
+	bool x = 42 < 2;
 	return foo();
 }
 

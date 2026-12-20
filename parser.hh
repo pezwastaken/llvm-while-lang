@@ -112,7 +112,7 @@ struct Stmt {
     union StmtData {
 
         struct { ExprId expr; } expr;
-        struct { Token name; ExprId expr; } decl;
+        struct { Token name; StaticType type; ExprId expr; } decl;
         struct { ExprId target; ExprId expr; } assign;
         struct { ExprId expr; } ret_stmt;
         struct { ExprId guard; BlockId then_branch; BlockId else_branch; } if_stmt;

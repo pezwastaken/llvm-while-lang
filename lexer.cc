@@ -23,6 +23,7 @@ static void populate_keywords() {
     keywords["true"] =  TRUE;
     keywords["var"] =   VAR;
     keywords["int"] =   INTID;
+    keywords["bool"] =   BOOLID;
     keywords["while"] = WHILE;
     keywords["assert"] = ASSERT;
     keywords["input"] = INPUT;

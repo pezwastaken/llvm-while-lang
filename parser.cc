@@ -61,6 +61,28 @@ static i32 get_tok_prec(const Token& tok) {
     return -1;
 }
 
+static StaticType get_op_type(BinaryOperatorKind kind) {
+    switch (kind) {
+    case OP_BINARY_ADD:
+    case OP_BINARY_DIFF:
+    case OP_BINARY_MUL:
+    case OP_BINARY_DIV:
+        return StaticType::make_no_compound(PrimitiveType::INT);
+    case OP_BINARY_EQ:
+    case OP_BINARY_NE:
+    case OP_BINARY_LT:
+    case OP_BINARY_LE:
+    case OP_BINARY_GT:
+    case OP_BINARY_GE:
+    case OP_BINARY_LOG_AND:
+    case OP_BINARY_LOG_OR:
+        return StaticType::make_no_compound(PrimitiveType::BOOL);
+    }
+
+    UNREACHABLE;
+
+}
+
 static ExprId parse_expr(Parser& p, i32 min_prec);
 
 static ExprId parse_fn_call(Parser& p, Token fn_id) {
@@ -195,6 +217,7 @@ static ExprId parse_expr(Parser& p, i32 min_prec) {
         e.kind = ExprKind::BINARY_EXPR;
         e.bin_op = to_bin_op(bin_op.type);
         e.args = {lhs, rhs};
+        e.type = get_op_type(e.bin_op);
 
         lhs = push_expr(p, e);
     }
@@ -254,7 +277,7 @@ static StmtId parse_assignment(Parser& p) {
 
 static StmtId parse_declaration(Parser& p) {
     Token type_tok = advance(p);
-    assert (type_tok.type == INTID);
+    assert (type_tok.type == INTID || type_tok.type == BOOLID);
 
     Token var_tok = advance(p);
     Token eq_tok = advance(p);
@@ -268,6 +291,8 @@ static StmtId parse_declaration(Parser& p) {
         std::cout << "missing semicolon on dec" << std::endl;
         return StmtId {};
     }
+
+    // TODO: add type of variable, and fix the dump statement always printing int
 
     Stmt s {};
     s.kind = DECL_STMT;
@@ -299,6 +324,9 @@ static StmtId parse_if_else(Parser& p) {
     Token if_tok = advance(p);
 
     ExprId cond = parse_expr(p, 0);
+
+    assert(cond.valid() && p.ast[cond].type.type == PrimitiveType::BOOL);
+
     StmtId then_branch = parse_block(p);
     assert(then_branch.valid());
 
@@ -336,6 +364,7 @@ static StmtId parse_stmt(Parser& p) {
     case IDENTIFIER:
         return parse_assignment(p);
     case INTID:
+    case BOOLID:
         return parse_declaration(p);
     case RETURN:
         return parse_return(p);
