@@ -73,6 +73,13 @@ static llvm::Value* variable_codegen(const Expr& expr) {
     return builder->CreateLoad(v->getAllocatedType(), v);
 }
 
+static llvm::Value* build_log_negate(llvm::Value* inner) {
+
+    auto bool_type = llvm::Type::getInt1Ty(*context);
+    static llvm::Value* zero = llvm::ConstantInt::get(bool_type, false, true);
+    return builder->CreateICmpEQ(inner, zero);
+}
+
 static llvm::Value* unary_codegen(const Program& program, const Expr& expr) {
 
     llvm::Value* v = expr_codegen(program, expr.args[0]);
@@ -80,6 +87,8 @@ static llvm::Value* unary_codegen(const Program& program, const Expr& expr) {
     switch (expr.un_op) {
     case OP_UNARY_NEG:
         return builder->CreateNeg(v);
+    case OP_UNARY_LOG_NEG:
+        return build_log_negate(v);
     default:
         UNSUPPORTED;
     }
@@ -235,11 +244,13 @@ static void if_codegen(const Program& program, const Stmt& s) {
 
     llvm::Function* current_fn = builder->GetInsertBlock()->getParent();
 
+    bool has_else = s.as.if_stmt.else_branch.valid();
+
     llvm::BasicBlock* thenbb = llvm::BasicBlock::Create(*context, "then", current_fn);
-    llvm::BasicBlock* elsebb = llvm::BasicBlock::Create(*context, "else");
+    llvm::BasicBlock* elsebb = has_else ? llvm::BasicBlock::Create(*context, "else") : nullptr;
     llvm::BasicBlock* mergebb = llvm::BasicBlock::Create(*context, "ifcont");
 
-    builder->CreateCondBr(guard, thenbb, elsebb);
+    builder->CreateCondBr(guard, thenbb, (elsebb ? elsebb : mergebb));
 
     const Block& then_block = program.ast[s.as.if_stmt.then_branch];
     builder->SetInsertPoint(thenbb);

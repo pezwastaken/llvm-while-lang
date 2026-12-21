@@ -134,7 +134,7 @@ static ExprId parse_identifier(Parser& p) {
 
     Expr e {};
     e.kind = IDENTIFIER_EXPR;
-    e.token = advance(p);
+    e.token = id;
     return push_expr(p, e);
 }
 
@@ -158,11 +158,54 @@ static ExprId parse_bool_literal(Parser& p, bool v) {
     return push_expr(p, e);
 }
 
+static UnaryOperatorKind to_un_op(TokenType tt) {
+    if (tt == MINUS) {
+        return OP_UNARY_NEG;
+    }
+    else {
+        assert (tt == BANG);
+        return OP_UNARY_LOG_NEG;
+    }
+}
+
+static ExprId parse_unary(Parser& p) {
+
+    Token un_op = advance(p);
+    assert(un_op.type == MINUS || un_op.type == BANG);
+
+    ExprId inner = parse_expr(p, 0);
+    assert(inner.valid());
+
+    StaticType expr_type;
+    if (un_op.type == MINUS) {
+        expr_type = StaticType::make_no_compound(INT);
+    }
+    else {
+        assert(un_op.type == BANG);
+        expr_type = StaticType::make_no_compound(BOOL);
+    }
+
+    Expr e {};
+    e.kind = UNARY_EXPR;
+    e.type = expr_type;
+    e.token = un_op;
+    e.un_op = to_un_op(un_op.type);
+    e.args.push_back(inner);
+
+    return push_expr(p, e);
+}
+
 static ExprId parse_atom(Parser& p) {
 
     switch (peek(p).type) {
         case LEFT_PAREN: {
-            break;
+            (void) advance (p);
+            ExprId e = parse_expr(p, 0);
+            if (!match(p, TokenType::RIGHT_PAREN)) {
+                std::cerr << "missing `)`" << std::endl;
+                return ExprId {};
+            }
+            return e;
         }
         case IDENTIFIER: {
             return parse_identifier(p);
@@ -175,6 +218,12 @@ static ExprId parse_atom(Parser& p) {
         }
         case TRUE: {
             return parse_bool_literal(p, true);
+        }
+        case MINUS : {
+            return parse_unary(p);
+        }
+        case BANG: {
+            return parse_unary(p);
         }
         default:
             return ExprId {};
@@ -496,6 +545,13 @@ std::string dump_expr(const Program& program, ExprId expr_id) {
         return std::string(expr.get_lexeme());
     case IDENTIFIER_EXPR:
         return std::string(expr.get_lexeme());
+    case UNARY_EXPR: {
+        std::string res = "";
+        assert(expr.args.size() == 1U);
+        res += std::string(expr.get_lexeme()) + " ";
+        res += dump_expr(program, expr.args[0]) + " ";
+        return res;
+    }
     case BINARY_EXPR: {
         std::string res = "";
         assert(expr.args.size() == 2U);
@@ -562,7 +618,7 @@ std::string dump_if_else(const Program& program, const Stmt& s, u32 indent) {
 
     // has else
     if (s.as.if_stmt.else_branch.valid()) {
-        res += "else\n";
+        res += indent_str + "else\n";
         const Block& else_block = program.ast[s.as.if_stmt.else_branch];
         res += dump_block(program, else_block, indent);
     }

@@ -1,7 +1,10 @@
 
 fun int main() {
-	int a = 42;
 	bool x = true;
+
+	if !(42 > 0) {
+
+	}
 
 	return 5;
 }
