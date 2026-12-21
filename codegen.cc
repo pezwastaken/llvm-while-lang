@@ -44,10 +44,23 @@ static llvm::AllocaInst* create_alloca(llvm::Function* fn, llvm::Type* t,
 }
 
 static llvm::Value* literal_codegen(const Expr& expr) {
-    assert(expr.type.type == INT);
-    int value = expr.value.int_value;
-    auto int_type = llvm::Type::getInt64Ty(*context);
-    return llvm::ConstantInt::get(int_type, value, true);
+
+    assert(expr.type.type == INT || expr.type.type == BOOL);
+
+    if (expr.type.type == INT) {
+        int value = expr.value.int_value;
+        auto int_type = llvm::Type::getInt64Ty(*context);
+        return llvm::ConstantInt::get(int_type, value, true);
+    }
+
+    if (expr.type.type == BOOL) {
+        bool value = expr.value.bool_value;
+        auto bool_type = llvm::Type::getInt1Ty(*context);
+        return llvm::ConstantInt::get(bool_type, value, true);
+    }
+
+    UNREACHABLE;
+    return nullptr;
 }
 
 static llvm::Value* variable_codegen(const Expr& expr) {
@@ -63,6 +76,7 @@ static llvm::Value* variable_codegen(const Expr& expr) {
 static llvm::Value* unary_codegen(const Program& program, const Expr& expr) {
 
     llvm::Value* v = expr_codegen(program, expr.args[0]);
+
     switch (expr.un_op) {
     case OP_UNARY_NEG:
         return builder->CreateNeg(v);
@@ -88,6 +102,24 @@ static llvm::Value* binary_codegen(const Program& program, const Expr& expr) {
     }
     case OP_BINARY_DIV: {
         return builder->CreateSDiv(lhs_value, rhs_value);
+    }
+    case OP_BINARY_EQ: {
+        return builder->CreateICmpEQ(lhs_value, rhs_value);
+    }
+    case OP_BINARY_NE: {
+        return builder->CreateICmpNE(lhs_value, rhs_value);
+    }
+    case OP_BINARY_LT: {
+        return builder->CreateICmpSLT(lhs_value, rhs_value);
+    }
+    case OP_BINARY_LE: {
+        return builder->CreateICmpSLE(lhs_value, rhs_value);
+    }
+    case OP_BINARY_GT: {
+        return builder->CreateICmpSGT(lhs_value, rhs_value);
+    }
+    case OP_BINARY_GE: {
+        return builder->CreateICmpSGE(lhs_value, rhs_value);
     }
     default:
         UNREACHABLE;
@@ -160,8 +192,7 @@ static void var_decl_codegen(const Program& program, const Stmt& s) {
 
     llvm::Function* current_fn = builder->GetInsertBlock()->getParent();
 
-    // NOTE: assuming the type is always int
-    llvm::Type* var_t = convert_type_to_llvm(StaticType::make_no_compound(PrimitiveType::INT));
+    llvm::Type* var_t = convert_type_to_llvm(s.as.decl.type);
 
     llvm::AllocaInst* alloca = create_alloca(current_fn, var_t, name);
     builder->CreateStore(v, alloca);
@@ -258,12 +289,14 @@ static void stmt_codegen(const Program& program, StmtId s_id) {
         block_codegen(program, block);
         break;
     }
-    case ASSIGN_STMT:
+    case ASSIGN_STMT: {
         assign_codegen(program, s);
         break;
-    case IF_STMT:
+    }
+    case IF_STMT: {
         if_codegen(program, s);
         break;
+    }
     case EXPR_STMT:
     case ASSERT_STMT:
     case WHILE_STMT:

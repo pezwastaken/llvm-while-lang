@@ -25,11 +25,11 @@ int main() {
     Parser parser = Parser::make(tokens);
     Program prog = parse_program(parser);
 
-    assert(prog.func_defs.size() == 2);
+    // assert(prog.func_defs.size() == 2);
 
     std::cout << "dumping program:\n" << dump_program(prog) << std::endl;
 
-    // program_codegen(prog);
+    program_codegen(prog);
 
     return 0;
 }
