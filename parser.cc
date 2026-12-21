@@ -147,6 +147,17 @@ static ExprId parse_number(Parser& p) {
     return push_expr(p, e);
 }
 
+static ExprId parse_bool_literal(Parser& p, bool v) {
+
+    Expr e {};
+    e.kind = LITERAL_EXPR;
+    e.type = StaticType::make_no_compound(PrimitiveType::BOOL);
+    e.token = advance(p);
+    e.value.bool_value = v;
+
+    return push_expr(p, e);
+}
+
 static ExprId parse_atom(Parser& p) {
 
     switch (peek(p).type) {
@@ -158,6 +169,12 @@ static ExprId parse_atom(Parser& p) {
         }
         case NUMBER: {
             return parse_number(p);
+        }
+        case FALSE: {
+            return parse_bool_literal(p, false);
+        }
+        case TRUE: {
+            return parse_bool_literal(p, true);
         }
         default:
             return ExprId {};
@@ -275,6 +292,18 @@ static StmtId parse_assignment(Parser& p) {
     return p.ast.add(s);
 }
 
+static StaticType type_from_token(const Token& t) {
+    switch (t.type) {
+        case INTID:
+            return StaticType::make_no_compound(INT);
+        case BOOLID:
+            return StaticType::make_no_compound(BOOL);
+        default:
+            UNREACHABLE;
+    }
+    return StaticType::make_no_compound(INT);
+}
+
 static StmtId parse_declaration(Parser& p) {
     Token type_tok = advance(p);
     assert (type_tok.type == INTID || type_tok.type == BOOLID);
@@ -299,6 +328,7 @@ static StmtId parse_declaration(Parser& p) {
     s.token = eq_tok;
     s.as.decl.name = var_tok;
     s.as.decl.expr = rhs;
+    s.as.decl.type = type_from_token(type_tok);
     return p.ast.add(s);
 }
 
@@ -382,8 +412,11 @@ static StmtId parse_stmt(Parser& p) {
 
 static std::optional<FunctionPrototype> parse_proto(Parser& p) {
     Token return_type_tok = advance(p);
-    assert (return_type_tok.type == TokenType::INTID);
-    StaticType ret_type = StaticType::make_no_compound(PrimitiveType::INT);
+    assert (return_type_tok.type == TokenType::INTID
+            || return_type_tok.type == TokenType::BOOLID);
+
+    StaticType ret_type = type_from_token(return_type_tok);
+    // StaticType ret_type = StaticType::make_no_compound(PrimitiveType::INT);
 
     Token name_tok = advance(p);
 
@@ -405,10 +438,12 @@ static std::optional<FunctionPrototype> parse_proto(Parser& p) {
         }
 
         Token param_type_tok = advance(p);
-        assert(param_type_tok.type == TokenType::INTID);
+        assert(param_type_tok.type == TokenType::INTID
+                || param_type_tok.type == TokenType::BOOLID);
+
         Token name_tok = advance(p);
 
-        FunctionParameter formal {.type = StaticType::make_no_compound(INT),
+        FunctionParameter formal {.type = type_from_token(param_type_tok),
             .name = std::string(name_tok.lexeme)};
 
         formals.push_back(formal);
@@ -549,7 +584,7 @@ std::string dump_stmt(const Program& program, StmtId stmt_id, u32 indent) {
         break;
     }
     case DECL_STMT: {
-        res += indent_str + "int " + std::string(stmt.as.decl.name.lexeme) + " = ";
+        res += indent_str + stmt.as.decl.type.to_string() + " " + std::string(stmt.as.decl.name.lexeme) + " = ";
         res += dump_expr(program, stmt.as.decl.expr);
         break;
     }

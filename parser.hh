@@ -78,6 +78,7 @@ struct Expr {
 
     union ExprValue {
         i32 int_value;
+        bool bool_value;
     } value;
 
     UnaryOperatorKind un_op;
