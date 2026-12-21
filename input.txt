@@ -1,9 +1,10 @@
 
 fun int main() {
-	bool x = true;
 
-	if !(42 > 0) {
+	int x = 0;
 
+	while (x < 10) {
+		x = x + 1;
 	}
 
 	return 5;

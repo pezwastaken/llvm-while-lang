@@ -435,6 +435,27 @@ static StmtId parse_if_else(Parser& p) {
     return p.ast.add(s);
 }
 
+static StmtId parse_while(Parser& p) {
+
+    Token while_tok = advance(p);
+    assert (while_tok.type == TokenType::WHILE);
+
+    ExprId cond = parse_expr(p, 0);
+
+    assert(cond.valid() && p.ast[cond].type.type == PrimitiveType::BOOL);
+
+    StmtId then_branch = parse_block(p);
+    assert(then_branch.valid());
+
+    Stmt s {};
+    s.kind = WHILE_STMT;
+    s.token = while_tok;
+    s.as.while_stmt.guard = cond;
+    s.as.while_stmt.then_branch = p.ast[then_branch].as.block_stmt.block;
+
+    return p.ast.add(s);
+}
+
 static StmtId parse_stmt(Parser& p) {
 
     switch (peek(p).type) {
@@ -449,9 +470,10 @@ static StmtId parse_stmt(Parser& p) {
         return parse_return(p);
     case IF:
         return parse_if_else(p);
+    case WHILE:
+        return parse_while(p);
     case FOR:
     case PRINT:
-    case WHILE:
     case ASSERT:
     case INPUT:
     default:
@@ -626,6 +648,20 @@ std::string dump_if_else(const Program& program, const Stmt& s, u32 indent) {
     return res;
 }
 
+std::string dump_while(const Program& program, const Stmt& s, u32 indent) {
+    std::string indent_str = "";
+    for (u32 i = 0; i < indent; ++i) indent_str += "\t";
+
+    std::string res = indent_str;
+    res += "while " + dump_expr(program, s.as.while_stmt.guard) + "\n";
+
+    assert(s.as.while_stmt.then_branch.valid());
+    const Block& then_block = program.ast[s.as.while_stmt.then_branch];
+    res += dump_block(program, then_block, indent);
+
+    return res;
+}
+
 std::string dump_stmt(const Program& program, StmtId stmt_id, u32 indent) {
     std::string indent_str = "";
     for (u32 i = 0; i < indent; ++i) indent_str += "\t";
@@ -657,7 +693,10 @@ std::string dump_stmt(const Program& program, StmtId stmt_id, u32 indent) {
         res += dump_if_else(program, stmt, indent);
         break;
     }
-    case WHILE_STMT:
+    case WHILE_STMT: {
+        res += dump_while(program, stmt, indent);
+        break;
+    }
     case EXPR_STMT:
     case ASSERT_STMT:
     default:

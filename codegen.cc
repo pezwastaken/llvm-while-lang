@@ -211,12 +211,12 @@ static void var_decl_codegen(const Program& program, const Stmt& s) {
 
 static void assign_codegen(const Program& program, const Stmt& s) {
 
-    llvm::Value* lhs = expr_codegen(program, s.as.assign.target);
-    assert(lhs);
+    const Expr& lhs = program.ast[s.as.assign.target];
+    std::string target = std::string(lhs.get_lexeme());
 
     llvm::Value* rhs = expr_codegen(program, s.as.assign.expr);
 
-    builder->CreateStore(rhs, lhs);
+    builder->CreateStore(rhs, named_values[target]);
 }
 
 static void ret_codegen(const Program& program, const Stmt& s) {
@@ -280,6 +280,33 @@ static void if_codegen(const Program& program, const Stmt& s) {
     builder->SetInsertPoint(mergebb);
 }
 
+static void while_codegen(const Program& program, const Stmt& s) {
+
+    llvm::Value* guard = expr_codegen(program, s.as.while_stmt.guard);
+    assert(guard);
+
+    llvm::Function* current_fn = builder->GetInsertBlock()->getParent();
+
+    llvm::BasicBlock* thenbb = llvm::BasicBlock::Create(*context, "then", current_fn);
+    llvm::BasicBlock* afterbb = llvm::BasicBlock::Create(*context, "after loop");
+
+    builder->CreateCondBr(guard, thenbb, afterbb);
+
+    const Block& then_block = program.ast[s.as.while_stmt.then_branch];
+    builder->SetInsertPoint(thenbb);
+    block_codegen(program, then_block);
+
+    if (!(builder->GetInsertBlock()->getTerminator())) {
+
+        // jump to start if no terminator
+        builder->CreateBr(thenbb);
+    }
+
+    current_fn->insert(current_fn->end(), afterbb);
+
+    builder->SetInsertPoint(afterbb);
+}
+
 
 static void stmt_codegen(const Program& program, StmtId s_id) {
 
@@ -308,9 +335,12 @@ static void stmt_codegen(const Program& program, StmtId s_id) {
         if_codegen(program, s);
         break;
     }
+    case WHILE_STMT: {
+        while_codegen(program, s);
+        break;
+    }
     case EXPR_STMT:
     case ASSERT_STMT:
-    case WHILE_STMT:
     default:
         UNSUPPORTED;
     }
