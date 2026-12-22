@@ -69,23 +69,6 @@ struct Literal {
         bool bool_value;
     } value;
 
-    // explicit Literal() {
-    //     type = StaticType {};
-    //     value.int_value = 0;
-    // }
-    //
-    // explicit Literal(StaticType t, void* v_ptr) {
-    //     if (t.type == INT) {
-    //         type = StaticType {};
-    //         value.int_value =  * (int*) v_ptr;
-    //     }
-    //     if (t.type == BOOL) {
-    //         type = StaticType::make_no_compound(BOOL);
-    //         value.bool_value =  * (bool*) v_ptr;
-    //     }
-    // }
-    //
-    // ~Literal() { }
 };
 
 

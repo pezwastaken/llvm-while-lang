@@ -122,9 +122,6 @@ static ExprId parse_fn_call(Parser& p, Token fn_id) {
 
 static ExprId parse_identifier(Parser& p) {
 
-    // TODO: handle fn calls here,
-    // if the next token (after iden) is `(`, parse a fn call
-
     Token id = advance(p);
 
     // function call
@@ -485,7 +482,6 @@ static std::optional<FunctionPrototype> parse_proto(Parser& p) {
             || return_type_tok.type == TokenType::BOOLID);
 
     StaticType ret_type = type_from_token(return_type_tok);
-    // StaticType ret_type = StaticType::make_no_compound(PrimitiveType::INT);
 
     Token name_tok = advance(p);
 

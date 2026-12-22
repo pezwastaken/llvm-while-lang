@@ -284,8 +284,6 @@ static void while_codegen(const Program& program, const Stmt& s) {
 
     llvm::Function* current_fn = builder->GetInsertBlock()->getParent();
 
-    // condition block -> then block -> after loop block
-
     llvm::BasicBlock* eval_cond_bb = llvm::BasicBlock::Create(*context, "while.cond");
     llvm::BasicBlock* then_bb = llvm::BasicBlock::Create(*context, "while.body");
     llvm::BasicBlock* after_bb = llvm::BasicBlock::Create(*context, "while.end");
@@ -361,7 +359,7 @@ static llvm::Function* fn_proto_codegen(const Program& program, const FunctionPr
 
     std::vector<llvm::Type*> param_types;
     for (const auto& param: proto.formals) {
-        // StaticType t = param.type;
+
         llvm::Type* t = convert_type_to_llvm(param.type);
         param_types.push_back(t);
     }
