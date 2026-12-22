@@ -246,9 +246,9 @@ static void if_codegen(const Program& program, const Stmt& s) {
 
     bool has_else = s.as.if_stmt.else_branch.valid();
 
-    llvm::BasicBlock* thenbb = llvm::BasicBlock::Create(*context, "then", current_fn);
-    llvm::BasicBlock* elsebb = has_else ? llvm::BasicBlock::Create(*context, "else") : nullptr;
-    llvm::BasicBlock* mergebb = llvm::BasicBlock::Create(*context, "ifcont");
+    llvm::BasicBlock* thenbb = llvm::BasicBlock::Create(*context, "if.then", current_fn);
+    llvm::BasicBlock* elsebb = has_else ? llvm::BasicBlock::Create(*context, "if.else") : nullptr;
+    llvm::BasicBlock* mergebb = llvm::BasicBlock::Create(*context, "if.end");
 
     builder->CreateCondBr(guard, thenbb, (elsebb ? elsebb : mergebb));
 
@@ -282,29 +282,39 @@ static void if_codegen(const Program& program, const Stmt& s) {
 
 static void while_codegen(const Program& program, const Stmt& s) {
 
+    llvm::Function* current_fn = builder->GetInsertBlock()->getParent();
+
+    // condition block -> then block -> after loop block
+
+    llvm::BasicBlock* eval_cond_bb = llvm::BasicBlock::Create(*context, "while.cond");
+    llvm::BasicBlock* then_bb = llvm::BasicBlock::Create(*context, "while.body");
+    llvm::BasicBlock* after_bb = llvm::BasicBlock::Create(*context, "while.end");
+
+    builder->CreateBr(eval_cond_bb);
+
+    current_fn->insert(current_fn->end(), eval_cond_bb);
+    builder->SetInsertPoint(eval_cond_bb);
+
     llvm::Value* guard = expr_codegen(program, s.as.while_stmt.guard);
     assert(guard);
 
-    llvm::Function* current_fn = builder->GetInsertBlock()->getParent();
-
-    llvm::BasicBlock* thenbb = llvm::BasicBlock::Create(*context, "then", current_fn);
-    llvm::BasicBlock* afterbb = llvm::BasicBlock::Create(*context, "after loop");
-
-    builder->CreateCondBr(guard, thenbb, afterbb);
+    builder->CreateCondBr(guard, then_bb, after_bb);
 
     const Block& then_block = program.ast[s.as.while_stmt.then_branch];
-    builder->SetInsertPoint(thenbb);
+
+    current_fn->insert(current_fn->end(), then_bb);
+    builder->SetInsertPoint(then_bb);
+
     block_codegen(program, then_block);
 
     if (!(builder->GetInsertBlock()->getTerminator())) {
 
         // jump to start if no terminator
-        builder->CreateBr(thenbb);
+        builder->CreateBr(eval_cond_bb);
     }
 
-    current_fn->insert(current_fn->end(), afterbb);
-
-    builder->SetInsertPoint(afterbb);
+    current_fn->insert(current_fn->end(), after_bb);
+    builder->SetInsertPoint(after_bb);
 }
 
 
@@ -400,6 +410,8 @@ static llvm::Function* fn_codegen(const Program& program, const FunctionDef& def
 
     stmt_codegen(program, def.body);
 
+    module->print(llvm::outs(), nullptr);
+
     if (llvm::verifyFunction(*decl, &llvm::errs())) {
         decl->eraseFromParent();
         return nullptr;
@@ -416,7 +428,7 @@ void program_codegen(const Program &program) {
         fn_codegen(program, program.ast[f_id]);
     }
 
-    module->print(llvm::outs(), nullptr);
+    // module->print(llvm::outs(), nullptr);
 }
 
 
