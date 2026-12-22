@@ -370,8 +370,6 @@ static StmtId parse_declaration(Parser& p) {
         return StmtId {};
     }
 
-    // TODO: add type of variable, and fix the dump statement always printing int
-
     Stmt s {};
     s.kind = DECL_STMT;
     s.token = eq_tok;
